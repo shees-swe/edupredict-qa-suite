@@ -29,9 +29,13 @@ async function withRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
   throw lastError;
 }
 
-export async function apiGet(request: APIRequestContext, path: string): Promise<APIResponse> {
+export async function apiGet(
+  request: APIRequestContext,
+  path: string,
+  headers?: Record<string, string>,
+): Promise<APIResponse> {
   return withRetry(`GET ${path}`, () =>
-    request.get(`${API_BASE_URL}${path}`, { timeout: 60_000 }),
+    request.get(`${API_BASE_URL}${path}`, { headers, timeout: 60_000 }),
   );
 }
 
@@ -39,9 +43,10 @@ export async function apiPost(
   request: APIRequestContext,
   path: string,
   data: Record<string, unknown>,
+  headers?: Record<string, string>,
 ): Promise<APIResponse> {
   return withRetry(`POST ${path}`, () =>
-    request.post(`${API_BASE_URL}${path}`, { data, timeout: 60_000 }),
+    request.post(`${API_BASE_URL}${path}`, { data, headers, timeout: 60_000 }),
   );
 }
 

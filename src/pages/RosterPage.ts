@@ -1,0 +1,118 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/**
+ * Teacher "Class roster" section (the teacher's default section).
+ *
+ * Verified from the live bundle:
+ * - Search input placeholder "Search ID or name…", 300 ms debounce,
+ *   matches student_id or full_name.
+ * - Footer "Showing X of Y". Initial visible count is 25; "Show more"
+ *   adds 25 (this is NOT ~10/page as the Phase 0 plan assumed).
+ * - Each row has "Predict", "Edit" and delete buttons.
+ * - "Predict" opens the prediction panel: while scoring shows
+ *   "Scoring <id>…"; the result shows "Model verdict" + a probability
+ *   like "42.3%". If the student lacks age/gender, a form appears
+ *   ("Enter the missing details for this prediction…") with inputs
+ *   #prediction-age (number, 1–120, required) and #prediction-gender
+ *   (text, required) and a "Run prediction" submit button.
+ */
+export class RosterPage {
+  readonly page: Page;
+  readonly searchInput: Locator;
+  readonly showingText: Locator;
+  readonly showMoreButton: Locator;
+  readonly studentsTitle: Locator;
+  readonly predictButtons: Locator;
+  readonly predictionAgeInput: Locator;
+  readonly predictionGenderInput: Locator;
+  readonly runPredictionButton: Locator;
+  readonly modelVerdict: Locator;
+
+  constructor(page: Page) {
+    this.page = page;
+    this.searchInput = page.getByPlaceholder('Search ID or name…');
+    this.showingText = page.getByText(/Showing \d+ of [\d,]+/);
+    this.showMoreButton = page.getByRole('button', { name: 'Show more', exact: true });
+    this.studentsTitle = page.getByText('Students', { exact: true });
+    this.predictButtons = page.getByRole('button', { name: 'Predict', exact: true });
+    this.predictionAgeInput = page.locator('#prediction-age');
+    this.predictionGenderInput = page.locator('#prediction-gender');
+    this.runPredictionButton = page.getByRole('button', { name: 'Run prediction', exact: true });
+    this.modelVerdict = page.getByText('Model verdict', { exact: true });
+  }
+
+  async expectLoaded(): Promise<void> {
+    await expect(this.studentsTitle).toBeVisible();
+    await expect(this.searchInput).toBeVisible();
+    await expect(this.showingText).toBeVisible();
+  }
+
+  async readShowing(): Promise<{ shown: number; total: number }> {
+    const text = (await this.showingText.innerText()).trim();
+    const match = /Showing (\d+) of ([\d,]+)/.exec(text);
+    if (!match) throw new Error(`Could not parse roster count from "${text}".`);
+    return { shown: Number(match[1]), total: Number(match[2].replace(/,/g, '')) };
+  }
+
+  async search(query: string): Promise<void> {
+    await this.searchInput.fill(query);
+  }
+
+  async clearSearch(): Promise<void> {
+    await this.searchInput.fill('');
+  }
+
+  /**
+   * Click "Predict" on a row and report what the panel shows.
+   * 'form' = the student lacks age/gender (missing-details form);
+   * 'result' = a prediction result appeared straight away.
+   */
+  async openPredictorForRow(index: number): Promise<'form' | 'result'> {
+    await this.predictButtons.nth(index).click();
+    // Race the two possible panel states. Each branch resolves to null
+    // on timeout (never rejects) so the losing branch cannot surface an
+    // unhandled rejection after the race settles.
+    const formAppears = this.predictionAgeInput
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .then(() => 'form' as const, () => null);
+    const resultAppears = this.modelVerdict
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .then(() => 'result' as const, () => null);
+    const winner = await Promise.race([formAppears, resultAppears]);
+    if (!winner) {
+      throw new Error(
+        `Prediction panel for row ${index} showed neither the missing-details form nor a result within 15 s.`,
+      );
+    }
+    return winner;
+  }
+
+  /**
+   * Scan rows for one whose student lacks age/gender (the panel then
+   * shows the missing-details form). Returns the row index, or -1 if
+   * none of the first maxRows rows needs details.
+   */
+  async findStudentWithMissingDetails(maxRows = 8): Promise<number> {
+    const count = Math.min(await this.predictButtons.count(), maxRows);
+    for (let i = 0; i < count; i += 1) {
+      const kind = await this.openPredictorForRow(i);
+      if (kind === 'form') return i;
+    }
+    return -1;
+  }
+
+  async fillMissingDetailsAndPredict(age: string, gender: string): Promise<void> {
+    await this.predictionAgeInput.fill(age);
+    await this.predictionGenderInput.fill(gender);
+    await this.runPredictionButton.click();
+  }
+
+  async expectPredictionResult(): Promise<void> {
+    await expect(this.modelVerdict).toBeVisible();
+    await expect(this.page.getByText(/\d+\.\d%/)).toBeVisible();
+  }
+
+  async expectNoPredictionResult(): Promise<void> {
+    await expect(this.modelVerdict).toHaveCount(0);
+  }
+}

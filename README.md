@@ -13,8 +13,9 @@ is the strongest junior QA story there is.
 The suite is the Phase 1 proof artifact of the QA automation track
 (`~/workspace/qa-track/PLAN.md`, Phase 0 test cases TC-01–TC-20). It
 checks the live app the way a QA automation engineer would: negative auth,
-route guards, and API auth/role guards — plus a warm-up strategy for a
-sleeping free-tier backend, which is itself a real-world interview story.
+route guards, API auth/role guards, and the authenticated teacher flows —
+plus a warm-up strategy for a sleeping free-tier backend, which is itself
+a real-world interview story.
 
 ## Coverage map
 
@@ -28,29 +29,49 @@ sleeping free-tier backend, which is itself a real-world interview story.
 | Invalid URL fails clearly (TC-18) | `tests/auth-negative.spec.ts` | ✅ runnable |
 | Protected routes logged out (TC-03/TC-12) | `tests/route-guards.spec.ts` | ✅ runnable |
 | API unauthenticated: no data leak (TC-20) | `tests/api-auth.spec.ts` | ✅ runnable |
-| Valid login, roster pagination, predictors, logout, session, profile edit (TC-01, 04, 05, 07–11, 13–17, 19) | `tests/authenticated.placeholder.spec.ts` | ⏸️ skipped — needs test-account credentials |
+| Valid login, roster, predictors, logout, session, role checks, change-password round-trip (TC-01, 04, 05, 07–11, 13–17, 19) | `tests/authenticated.spec.ts` | ✅ implemented — skips until credentials exist (see below) |
 
 **Honest rule:** a test that needs a login is `test.skip`, never a fake
 pass. No real credentials exist in this repo, and none are asked for here.
-To enable the placeholders, create a dedicated test account per role
-(admin / teacher / student / analyst), store the credentials as GitHub
-Actions secrets or a local `.env` (never committed), and wire them into a
-login fixture.
+The authenticated tests read `TEST_TEACHER_USERNAME` /
+`TEST_TEACHER_PASSWORD` from the environment only (never hardcoded,
+never logged). When either is absent, each test skips with
+"test credentials not configured (set TEST_TEACHER_USERNAME and
+TEST_TEACHER_PASSWORD)" and CI stays green. When present, login happens
+once via the API in `beforeAll` and the session cookie is restored into
+each test's browser context; `beforeEach` re-logs in if a logout test
+killed the session.
 
-## Latest run (2026-12-07, this VM)
+### Enabling the authenticated tests
 
-`npx playwright test` — **29 passed, 15 skipped, 0 failed** (1.1 min, final
-clean run; HTML report in `playwright-report/`).
+1. Approve the test teacher account (`qa-teacher`) in the EduPredict
+   admin panel **and assign it a school/class** — approval alone is not
+   enough: an approved-but-unassigned teacher gets `403 "Your account is
+   not assigned to a school or class"` from the roster API.
+2. Add the two secrets to the repo (Settings → Secrets and variables →
+   Actions): `TEST_TEACHER_USERNAME`, `TEST_TEACHER_PASSWORD`. CI passes
+   them as env vars; locally, export them in your shell (never commit a
+   `.env` with real values).
 
-- Warm-up: backend answered `/api/about` in 342 ms (already warm from
+## Latest run (2026-12-07 evening, this VM)
+
+`npx playwright test` — **29 passed, 15 skipped, 0 failed** (1.6 min);
+`npm run typecheck` clean. The 15 skipped are the authenticated tests in
+`tests/authenticated.spec.ts` (no credentials configured in this run) —
+each skips with the reason "test credentials not configured (set
+TEST_TEACHER_USERNAME and TEST_TEACHER_PASSWORD)", verified in the JSON
+report. Once the test account is approved + assigned and the two secrets
+exist, the same command runs all 44 tests for real.
+
+- Warm-up: backend answered `/api/about` in 625 ms (already warm from
   globalSetup; cold start measured at ~52 s on first wake).
 - Auth negative (TC-02, TC-02b, TC-03, TC-15b, TC-16b, TC-18): all pass.
 - Route guards (15 protected routes): all pass.
 - API auth (TC-20a–g): all pass. TC-20g needed one retry after an
   `ECONNRESET` while the backend was waking — the retry helper exists
   for exactly this.
-- Authenticated flows (TC-01, 04, 05, 07–11, 13–17, 19): skipped, need
-  test-account credentials.
+- Authenticated flows (TC-01, 04, 05, 07–11, 13–17, 19): implemented,
+  skipped in this run (no credentials).
 
 Flakiness note: one intermediate run showed 2 failures
 (`net::ERR_TIMED_OUT` at navigation on `/analytics/trend` and
@@ -78,6 +99,26 @@ These are facts the suite pins down, observed against the live site:
 - `GET /api/about` → `200` public project marker.
 - Render cold start measured at ~52s; the suite warms the backend in
   `globalSetup` before asserting anything.
+- The app is a state-machine SPA with **no router**: URLs do not drive
+  sections; the teacher's default section is the class roster.
+- Teacher nav is **Class roster / Predictors / Messages**, role label
+  **Teaching**; sign out is a header button **Sign out**.
+- Roster: search matches student ID or name (300 ms debounce); footer
+  **"Showing X of Y"**, **25 rows initially, "Show more" adds 25** —
+  this corrects the Phase 0 plan's ~10/page assumption.
+- The CGPA predictor is a real `<form>` with native validation: an
+  out-of-range value (attendance 150, GPA 4.5) is blocked with a
+  validation message and no result; boundary values (0 and the maxima)
+  are accepted; identical inputs give an identical predicted GPA.
+- There is **no full-name/profile edit surface** in the app (the
+  full-name field lives in the register form only; no PATCH /me), so
+  TC-19 is a change-password round-trip via the API instead — it sets a
+  throwaway temp password, verifies it, and reverts, so the account is
+  never left changed.
+- Login with an unapproved account → `403 "Your account is awaiting
+  admin approval."`; an approved-but-unassigned teacher gets `403 "Your
+  account is not assigned to a school or class"` from `/api/students`.
+- `GET /api/students` returns `{"students": [...], "count": N}`.
 
 ## How to run
 
@@ -120,10 +161,13 @@ It stores and sends no credentials. On Muhammad's PC, skip this entirely
 playwright.config.ts        baseURL, timeouts, retries (1), workers (1), HTML reporter
 src/config.ts               URLs, warm-up and retry tuning
 src/global-setup.ts         polls /api/about until the Render backend wakes
-src/pages/                  Page Objects: LandingPage, LoginPage
-src/fixtures/base.ts        fixtures + apiGet/apiPost with retry
+src/pages/                  Page Objects: LandingPage, LoginPage, AppShell,
+                            RosterPage, PredictorsPage
+src/fixtures/base.ts        fixtures + apiGet/apiPost with retry (optional headers)
+src/fixtures/auth.ts        teacher credentials (env only), API login, session
+                            cookie cache + self-healing restore
 tests/                      warmup, auth-negative, route-guards, api-auth,
-                            authenticated.placeholder (skipped)
+                            authenticated (TC-01, 04, 05, 07–11, 13–17, 19)
 .github/workflows/          Playwright CI
 scripts/vm-forward-proxy.mjs VM-only Chromium proxy helper
 ```
@@ -139,4 +183,10 @@ scripts/vm-forward-proxy.mjs VM-only Chromium proxy helper
 - **Screenshot on failure, trace on first retry, HTML report** — the
   artefacts an interviewer expects to see.
 - **Read-only probing** — the suite never creates accounts, students,
-  teachers, or any live data. Negative auth tests only.
+  teachers, or any live data. Negative auth tests only. The one exception
+  is TC-19, which changes the test account's own password and reverts it
+  in a `finally` block, verifying the original password works again.
+- **One API login per run** — the authenticated suite logs in once in
+  `beforeAll`, caches the Flask session cookie, and restores it per test;
+  `beforeEach` re-logs in only if a logout test killed the session
+  (self-healing, well under the 10/min login rate limit).
