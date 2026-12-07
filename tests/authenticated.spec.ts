@@ -124,7 +124,11 @@ test('TC-01: valid login via the UI lands on the teacher dashboard', async ({ pa
   expect(outcome).toBe('logged-in');
 
   await shell.expectLoggedIn();
-  await expect(page.getByText('QA Test Teacher', { exact: true })).toBeVisible();
+  // The full name renders in three places (sidebar user card, header
+  // user-menu trigger, header menu) — scope to the sidebar for one match.
+  await expect(
+    page.locator('aside').getByText('QA Test Teacher', { exact: true }),
+  ).toBeVisible();
   await roster.expectLoaded();
 });
 

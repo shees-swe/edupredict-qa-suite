@@ -27,18 +27,27 @@ export class RosterPage {
   readonly predictionGenderInput: Locator;
   readonly runPredictionButton: Locator;
   readonly modelVerdict: Locator;
+  readonly predictionProbability: Locator;
 
   constructor(page: Page) {
     this.page = page;
     this.searchInput = page.getByPlaceholder('Search ID or name…');
     this.showingText = page.getByText(/Showing \d+ of [\d,]+/);
     this.showMoreButton = page.getByRole('button', { name: 'Show more', exact: true });
-    this.studentsTitle = page.getByText('Students', { exact: true });
+    // "Students" appears twice as plain text (the "Students" stat-card
+    // label and the table card title) — target the table card's <h2>.
+    this.studentsTitle = page.getByRole('heading', { name: 'Students', exact: true });
     this.predictButtons = page.getByRole('button', { name: 'Predict', exact: true });
     this.predictionAgeInput = page.locator('#prediction-age');
     this.predictionGenderInput = page.locator('#prediction-gender');
     this.runPredictionButton = page.getByRole('button', { name: 'Run prediction', exact: true });
     this.modelVerdict = page.getByText('Model verdict', { exact: true });
+    // The prediction probability is a badge in the prediction panel.
+    // A bare page-wide /\d+\.\d%/ is wrong: the "Avg attendance" stat
+    // card also renders a decimal % ("87.5%"), so it would match twice.
+    this.predictionProbability = page
+      .locator('span[data-slot="badge"]')
+      .filter({ hasText: /\d+\.\d%/ });
   }
 
   async expectLoaded(): Promise<void> {
@@ -109,7 +118,7 @@ export class RosterPage {
 
   async expectPredictionResult(): Promise<void> {
     await expect(this.modelVerdict).toBeVisible();
-    await expect(this.page.getByText(/\d+\.\d%/)).toBeVisible();
+    await expect(this.predictionProbability).toBeVisible();
   }
 
   async expectNoPredictionResult(): Promise<void> {

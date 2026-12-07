@@ -28,7 +28,13 @@ export class PredictorsPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByText('Pathway predictors', { exact: true });
+    // "Pathway predictors" appears twice (the section <h1> and a card
+    // <h2>) — target the section title.
+    this.heading = page.getByRole('heading', {
+      name: 'Pathway predictors',
+      level: 1,
+      exact: true,
+    });
     this.cgpaCard = page.locator('#cgpa-attendance_rate').locator('xpath=ancestor::form[1]');
   }
 

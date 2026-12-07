@@ -5,10 +5,14 @@ import { expect, type Locator, type Page } from '@playwright/test';
  * after a successful login; the nav labels change per role.
  *
  * Teacher nav (verified from the live bundle): "Class roster",
- * "Predictors", "Messages". The sidebar is the <aside>; the header
- * carries the role label ("Teaching" for a teacher) and the "Sign out"
- * icon button. Scoped to aside/header so the mobile drawer (unmounted
- * while closed) can never cause strict-mode collisions.
+ * "Predictors", "Messages" — all in the <aside> sidebar. The header
+ * carries the role breadcrumb ("Teaching" for a teacher). The "Sign out"
+ * control is an icon button in the SIDEBAR footer (aria-label
+ * "Sign out"), NOT in the header: the header only has a "Sign out"
+ * dropdown menu item, which is a hidden menuitem until the user menu
+ * opens, so a header-scoped button locator can never match it. Scoped
+ * to aside/header so the mobile drawer (unmounted while closed) can
+ * never cause strict-mode collisions.
  */
 export class AppShell {
   readonly page: Page;
@@ -23,8 +27,14 @@ export class AppShell {
     this.classRosterNav = page.locator('aside').getByRole('button', { name: 'Class roster', exact: true });
     this.predictorsNav = page.locator('aside').getByRole('button', { name: 'Predictors', exact: true });
     this.messagesNav = page.locator('aside').getByRole('button', { name: 'Messages', exact: true });
+    // Sign out is the icon button in the sidebar footer (aria-label
+    // "Sign out"). It is NOT in the header — the header's "Sign out" is
+    // a dropdown menu item, hidden until the user menu opens, and its
+    // role is menuitem, not button. Header-scoping this locator was the
+    // run #4 failure: every authenticated test timed out here (15 s)
+    // even though login had succeeded and the nav was visible.
     this.signOutButton = page
-      .locator('header')
+      .locator('aside')
       .getByRole('button', { name: 'Sign out', exact: true });
     this.roleLabel = page.locator('header').getByText('Teaching', { exact: true });
   }
