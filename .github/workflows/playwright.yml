@@ -45,8 +45,12 @@ jobs:
         run: npm run typecheck
 
       - name: Run Playwright tests (live site)
-        # No credentials exist in CI: authenticated tests stay skipped by
-        # design (see tests/authenticated.placeholder.spec.ts).
+        # Secrets are mapped to env vars here: without this block the
+        # authenticated tests see no credentials and skip (hasTeacherCreds()
+        # reads process.env). Secrets never appear in logs.
+        env:
+          TEST_TEACHER_USERNAME: ${{ secrets.TEST_TEACHER_USERNAME }}
+          TEST_TEACHER_PASSWORD: ${{ secrets.TEST_TEACHER_PASSWORD }}
         run: npx playwright test
 
       - name: Upload HTML report
