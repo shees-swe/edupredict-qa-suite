@@ -24,8 +24,10 @@ export class LandingPage {
 
   /** Logged-out state: the public landing page is showing, no app shell. */
   async expectLoggedOutLanding(): Promise<void> {
-    await expect(this.heroHeading).toBeVisible();
-    await expect(this.loginNavButton).toBeVisible();
+    // The landing render can be slow after sign-out (cold backend on
+    // the logout call), so allow longer than the default 15 s.
+    await expect(this.heroHeading).toBeVisible({ timeout: 30_000 });
+    await expect(this.loginNavButton).toBeVisible({ timeout: 30_000 });
   }
 
   /** Open the sign-in form from the nav. */

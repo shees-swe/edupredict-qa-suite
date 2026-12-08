@@ -62,6 +62,12 @@ export class AppShell {
 
   async signOut(): Promise<void> {
     await this.signOutButton.click();
+    // Sign-out only lands on the public page after POST /auth/logout
+    // resolves; a cold backend can take ~50 s, so wait for the shell
+    // itself to disappear instead of assuming it is instant (run #5:
+    // TC-07/TC-16 timed out waiting for the landing hero right after
+    // the click).
+    await expect(this.classRosterNav).toHaveCount(0, { timeout: 60_000 });
   }
 
   /** Teacher must never see admin-only nav entries. */

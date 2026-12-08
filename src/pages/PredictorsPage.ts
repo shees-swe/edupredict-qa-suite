@@ -3,8 +3,13 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /**
  * "Pathway predictors" section — the CGPA trend predictor card.
  *
- * Verified from the live bundle: heading "Pathway predictors"; the CGPA
- * card is a real <form> (native validation, no noValidate). Fields and
+ * Verified from the live bundle AND the dashboard source (run #5 fix):
+ * heading "Pathway predictors"; the predictors page defaults to the
+ * "Field & college" tab, so the CGPA panel is NOT mounted until the
+ * "CGPA trend" tab is clicked — expectLoaded must click it first
+ * (run #5 failed all 4 CGPA tests here: the card locator found
+ * nothing while the tab was inactive). The CGPA card is a real <form>
+ * (PredictorLayout, native validation, no noValidate). Fields and
  * defaults: attendance_rate 75 (max 100), avg_test_score 70 (max 100),
  * assignments_submitted_pct 75 (max 100), study_hours_per_week 10
  * (max 60), previous_semester_gpa 3 (max 4, step 0.1),
@@ -24,6 +29,7 @@ export type CgpaInputs = Partial<{
 export class PredictorsPage {
   readonly page: Page;
   readonly heading: Locator;
+  readonly cgpaTab: Locator;
   readonly cgpaCard: Locator;
 
   constructor(page: Page) {
@@ -35,6 +41,7 @@ export class PredictorsPage {
       level: 1,
       exact: true,
     });
+    this.cgpaTab = page.getByRole('tab', { name: 'CGPA trend', exact: true });
     this.cgpaCard = page.locator('#cgpa-attendance_rate').locator('xpath=ancestor::form[1]');
   }
 
@@ -48,6 +55,9 @@ export class PredictorsPage {
 
   async expectLoaded(): Promise<void> {
     await expect(this.heading).toBeVisible();
+    // The page defaults to the "Field & college" tab: the CGPA panel
+    // is not mounted until its tab is clicked.
+    await this.cgpaTab.click();
     await expect(this.cgpaCard).toBeVisible();
   }
 

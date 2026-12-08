@@ -12,17 +12,22 @@
 // clear message). Approved but unassigned → the roster API 403s
 // ("not assigned to a school or class") and the roster tests fail.
 //
-// Grounding (live bundle + backend, 2026-12-07): state-machine SPA, no
-// router; teacher nav "Class roster" / "Predictors" / "Messages"; role
-// label "Teaching"; sign out is a header button "Sign out"; roster
-// footer "Showing X of Y", initial 25, "Show more" adds 25 (NOT
-// ~10/page as the Phase 0 plan assumed); search matches ID or name with
-// a 300 ms debounce; the CGPA predictor is a real <form> with native
-// validation and the result "X.XX / 4.00". There is NO full-name/profile
-// edit surface in the app (the full-name field lives in the register
-// form only), so TC-19 is a change-password round-trip via the API:
-// it sets a throwaway temp password, verifies it, and reverts in a
-// finally block.
+// Grounding (live bundle + backend + dashboard source, 2026-12-08):
+// state-machine SPA, no router; teacher nav "Class roster" /
+// "Predictors" / "Messages"; role label "Teaching"; sign out is a
+// SIDEBAR button "Sign out" (not the header — the header's is a hidden
+// dropdown menuitem); the teacher roster PAGINATES 25/page with footer
+// "Page X of Y · N students" and Previous/Next buttons — "Showing X of
+// Y" and "Show more" live only in the admin view; search matches ID or
+// name with a 300 ms debounce; the predictors page defaults to the
+// "Field & college" tab, so the CGPA tab must be clicked before the
+// CGPA card exists; the CGPA predictor is a real <form> with native
+// validation and the result "X.XX / 4.00"; sign-out lands on the
+// landing page only after POST /auth/logout resolves (cold backend can
+// take ~50 s). There is NO full-name/profile edit surface in the app
+// (the full-name field lives in the register form only), so TC-19 is a
+// change-password round-trip via the API: it sets a throwaway temp
+// password, verifies it, and reverts in a finally block.
 import { expect, test } from '../src/fixtures/base';
 import { apiGet, apiPost } from '../src/fixtures/base';
 import {
@@ -132,23 +137,27 @@ test('TC-01: valid login via the UI lands on the teacher dashboard', async ({ pa
   await roster.expectLoaded();
 });
 
-test('TC-04: roster "Show more" loads 25 more students at a time', async ({ page }) => {
+test('TC-04: roster paginates 25 students per page', async ({ page }) => {
   skipIfNoCreds();
   const roster = new RosterPage(page);
   await openApp(page);
   await roster.expectLoaded();
 
-  const first = await roster.readShowing();
-  // Correction to the Phase 0 plan: the roster does NOT paginate ~10/page.
-  // The live app shows 25 initially and "Show more" adds 25.
-  expect(first.shown).toBe(25);
+  const first = await roster.readPage();
+  // Run #5 correction: the teacher roster does NOT show "Showing X of
+  // Y" with a "Show more" button — that footer lives only in the admin
+  // view. The teacher roster paginates 25 per page with Previous/Next.
+  expect(first.page).toBe(1);
   expect(first.total).toBeGreaterThanOrEqual(1000);
-  console.log(`[TC-04] roster total=${first.total}`);
+  expect(first.pageCount).toBeGreaterThanOrEqual(40);
+  expect(await roster.predictButtons.count()).toBe(25);
+  console.log(`[TC-04] roster total=${first.total} pages=${first.pageCount}`);
 
-  await roster.showMoreButton.click();
-  await expect(roster.showingText).toHaveText(/Showing 50 of [\d,]+/);
-  const second = await roster.readShowing();
-  expect(second.shown).toBe(50);
+  await roster.nextPageButton.click();
+  await expect(roster.pageFooterText).toHaveText(/Page 2 of \d+ · \d+ students/);
+  const second = await roster.readPage();
+  expect(second.page).toBe(2);
+  expect(second.pageCount).toBe(first.pageCount);
   expect(second.total).toBe(first.total);
 });
 
@@ -184,7 +193,7 @@ test('TC-07: sign out returns to the public landing page', async ({ page }) => {
   await shell.signOut();
   await landing.expectLoggedOutLanding();
   await expect(shell.signOutButton).toHaveCount(0);
-  await expect(roster.showingText).toHaveCount(0);
+  await expect(roster.pageFooterText).toHaveCount(0);
 });
 
 test('TC-08: teacher dashboard shows the class roster on landing', async ({ page }) => {
@@ -196,9 +205,11 @@ test('TC-08: teacher dashboard shows the class roster on landing', async ({ page
   for (const header of ['Student', 'Attendance', 'Avg score', 'GPA', 'Status']) {
     await expect(page.getByText(header, { exact: true }).first()).toBeVisible();
   }
-  const { shown, total } = await roster.readShowing();
-  expect(shown).toBe(25);
+  const { page: currentPage, pageCount, total } = await roster.readPage();
+  expect(currentPage).toBe(1);
   expect(total).toBeGreaterThanOrEqual(1000);
+  expect(pageCount).toBeGreaterThanOrEqual(40);
+  expect(await roster.predictButtons.count()).toBe(25);
 });
 
 test('TC-09: roster search by student ID narrows to one row; clearing restores the list', async ({
@@ -224,9 +235,12 @@ test('TC-09: roster search by student ID narrows to one row; clearing restores t
   }
 
   await roster.search(firstId);
-  await expect(roster.showingText).toHaveText('Showing 1 of 1');
+  await expect(roster.pageFooterText).toHaveText('Page 1 of 1 · 1 students');
   await roster.clearSearch();
-  await expect(roster.showingText).toHaveText(/Showing 25 of [\d,]+/);
+  await expect(roster.pageFooterText).toHaveText(/Page 1 of \d+ · \d+ students/);
+  const cleared = await roster.readPage();
+  expect(cleared.page).toBe(1);
+  expect(cleared.total).toBeGreaterThanOrEqual(1000);
 });
 
 test('TC-10: CGPA predictor rejects an out-of-range attendance value (max 100)', async ({

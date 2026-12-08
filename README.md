@@ -102,14 +102,18 @@ These are facts the suite pins down, observed against the live site:
 - The app is a state-machine SPA with **no router**: URLs do not drive
   sections; the teacher's default section is the class roster.
 - Teacher nav is **Class roster / Predictors / Messages**, role label
-  **Teaching**; sign out is a header button **Sign out**.
+  **Teaching**; sign out is a sidebar button **Sign out** (the header's
+  "Sign out" is a hidden dropdown menu item, not a button).
 - Roster: search matches student ID or name (300 ms debounce); footer
-  **"Showing X of Y"**, **25 rows initially, "Show more" adds 25** —
-  this corrects the Phase 0 plan's ~10/page assumption.
+  **"Page X of Y · N students"**, **25 rows per page with Previous/Next
+  pagination** — "Showing X of Y" and "Show more" live only in the
+  admin view, not the teacher roster (run #5 correction).
 - The CGPA predictor is a real `<form>` with native validation: an
   out-of-range value (attendance 150, GPA 4.5) is blocked with a
   validation message and no result; boundary values (0 and the maxima)
   are accepted; identical inputs give an identical predicted GPA.
+  The predictors page defaults to the "Field & college" tab, so the
+  CGPA tab must be clicked before the card exists.
 - There is **no full-name/profile edit surface** in the app (the
   full-name field lives in the register form only; no PATCH /me), so
   TC-19 is a change-password round-trip via the API instead — it sets a

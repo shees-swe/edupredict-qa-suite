@@ -3,11 +3,14 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /**
  * Teacher "Class roster" section (the teacher's default section).
  *
- * Verified from the live bundle:
+ * Verified from the live bundle AND the dashboard source (run #5 fix):
  * - Search input placeholder "Search ID or name…", 300 ms debounce,
  *   matches student_id or full_name.
- * - Footer "Showing X of Y". Initial visible count is 25; "Show more"
- *   adds 25 (this is NOT ~10/page as the Phase 0 plan assumed).
+ * - The teacher roster PAGINATES, 25 per page: footer
+ *   "Page X of Y · N students" with Previous/Next buttons. There is NO
+ *   "Showing X of Y" text and NO "Show more" button on the teacher
+ *   roster — those live only in the admin view (AdminView.jsx), which
+ *   is why run #5 failed all 9 roster tests at expectLoaded.
  * - Each row has "Predict", "Edit" and delete buttons.
  * - "Predict" opens the prediction panel: while scoring shows
  *   "Scoring <id>…"; the result shows "Model verdict" + a probability
@@ -19,8 +22,9 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export class RosterPage {
   readonly page: Page;
   readonly searchInput: Locator;
-  readonly showingText: Locator;
-  readonly showMoreButton: Locator;
+  readonly pageFooterText: Locator;
+  readonly nextPageButton: Locator;
+  readonly previousPageButton: Locator;
   readonly studentsTitle: Locator;
   readonly predictButtons: Locator;
   readonly predictionAgeInput: Locator;
@@ -32,8 +36,10 @@ export class RosterPage {
   constructor(page: Page) {
     this.page = page;
     this.searchInput = page.getByPlaceholder('Search ID or name…');
-    this.showingText = page.getByText(/Showing \d+ of [\d,]+/);
-    this.showMoreButton = page.getByRole('button', { name: 'Show more', exact: true });
+    // Teacher footer: "Page X of Y · N students" (pagination, 25/page).
+    this.pageFooterText = page.getByText(/Page \d+ of \d+ · \d+ students/);
+    this.nextPageButton = page.getByRole('button', { name: 'Next', exact: true });
+    this.previousPageButton = page.getByRole('button', { name: 'Previous', exact: true });
     // "Students" appears twice as plain text (the "Students" stat-card
     // label and the table card title) — target the table card's <h2>.
     this.studentsTitle = page.getByRole('heading', { name: 'Students', exact: true });
@@ -53,14 +59,14 @@ export class RosterPage {
   async expectLoaded(): Promise<void> {
     await expect(this.studentsTitle).toBeVisible();
     await expect(this.searchInput).toBeVisible();
-    await expect(this.showingText).toBeVisible();
+    await expect(this.pageFooterText).toBeVisible();
   }
 
-  async readShowing(): Promise<{ shown: number; total: number }> {
-    const text = (await this.showingText.innerText()).trim();
-    const match = /Showing (\d+) of ([\d,]+)/.exec(text);
-    if (!match) throw new Error(`Could not parse roster count from "${text}".`);
-    return { shown: Number(match[1]), total: Number(match[2].replace(/,/g, '')) };
+  async readPage(): Promise<{ page: number; pageCount: number; total: number }> {
+    const text = (await this.pageFooterText.innerText()).trim();
+    const match = /Page (\d+) of (\d+) · (\d+) students/.exec(text);
+    if (!match) throw new Error(`Could not parse roster page from "${text}".`);
+    return { page: Number(match[1]), pageCount: Number(match[2]), total: Number(match[3]) };
   }
 
   async search(query: string): Promise<void> {
